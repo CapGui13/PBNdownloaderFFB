@@ -19,12 +19,10 @@ h1{font-size:24px;color:var(--accent);text-align:center;margin-bottom:4px;}
 .bm-btn{display:inline-block;padding:12px 26px;background:var(--accent);color:#0f0e0c;font-family:Georgia,serif;font-weight:bold;font-size:15px;border-radius:10px;text-decoration:none;cursor:grab;user-select:none;}
 .drag-hint{font-size:12px;color:var(--muted);text-align:center;line-height:1.6;}
 kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:1px 6px;font-family:monospace;font-size:12px;}
-.note{background:rgba(126,184,154,.05);border:1px solid rgba(126,184,154,.18);border-radius:10px;padding:13px 16px;font-size:12px;color:var(--muted);line-height:1.7;}
-.note strong{color:var(--green);}
 </style>
 </head>
 <body>
-<div><h1>♠ Bridge → PBN</h1><p class="sub">Bookmarklet FFB Licencié · v10</p></div>
+<div><h1>♠ Bridge → PBN</h1><p class="sub">FFB Downloader</p></div>
 <div class="container">
 
   <div class="step">
@@ -45,11 +43,9 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
   <div class="step">
     <div class="step-header"><div class="step-num">3</div><div class="step-title">Utilisation</div></div>
     <div class="step-body" style="font-size:13px;color:var(--muted);line-height:1.8">
-      Sur <strong style="color:var(--text)">licencie.ffbridge.fr</strong>, naviguez sur une donne puis cliquez le favori.
+      Sur <strong style="color:var(--text)">ffbridge.fr</strong>, naviguez sur une donne puis cliquez le favori.
     </div>
   </div>
-
-  <div class="note"><strong>v11 :</strong> taille popup 475×610, boutons positionnés sur le diagramme, PBN sous le fold.<br><strong>v12 :</strong> correction chicanes — couleur vide = chaîne vide en PBN (plus de tiret parasite).<br><strong>v13 :</strong> adaptation au nouveau site FFB (Angular). Parsing entièrement basé sur les attributs <code>data-ui-id</code> (dealer, vulnerability, result, player-N/E/S/W-spade/heart/diamond/club) au lieu du parsing par <code>innerText</code> et <code>.dealDetails</code>.</div>
 </div>
 
 <script>
@@ -58,16 +54,16 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
   var code = [
     '(function(){',
 
-    // Parse innerText for dealer, vulnerability
+    // Numéro de donne = source déterministe principale pour donneur / vulnérabilité
     'function txtOf(el){return el?el.textContent.trim():"";}',
 
     'function normVul(s){',
-    '  s=(s||"").toLowerCase();',
+    '  s=(s||"").toLowerCase().trim();',
     '  if(s.includes("personne")||s.includes("aucun")||s==="-")return "None";',
     '  if((s.includes("est")&&s.includes("ouest"))||s==="eo"||s==="ew")return "EW";',
     '  if((s.includes("nord")&&s.includes("sud"))||s==="ns")return "NS";',
     '  if(s.includes("tous")||s.includes("all"))return "All";',
-    '  return "None";',
+    '  return "";',
     '}',
 
     'function normDealer(s){',
@@ -76,17 +72,39 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
     '  if(s==="sud"||s==="s")return "S";',
     '  if(s==="est"||s==="e")return "E";',
     '  if(s==="ouest"||s==="o"||s==="w")return "W";',
-    '  return "N";',
+    '  return "";',
     '}',
 
-    // Nouveau site FFB (Angular) : donneur / vulnérabilité via data-ui-id
-    'var dealer=normDealer(txtOf(document.querySelector("[data-ui-id=dealer]")));',
-    'var vul=normVul(txtOf(document.querySelector("[data-ui-id=vulnerability]")));',
-
-    // Numéro de donne (secours pour le nom de fichier)
     'var boardNum="";',
     'var bm=document.body.innerText.match(/Donne\\s*n[\\u00b0o]\\s*(\\d+)/i);',
     'if(bm)boardNum=bm[1];',
+    'var boardInt=parseInt(boardNum,10);',
+
+    // Lecture FFB conservée comme contrôle croisé (et secours si numéro absent)
+    'var dealerFFB=normDealer(txtOf(document.querySelector("[data-ui-id=dealer]")));',
+    'var vulFFB=normVul(txtOf(document.querySelector("[data-ui-id=vulnerability]")));',
+    'var dealer="",vul="";',
+    'if(Number.isFinite(boardInt)&&boardInt>0){',
+    '  var dealerCycle=["N","E","S","W"];',
+    '  var vulCycle=["None","NS","EW","All","NS","EW","All","None","EW","All","None","NS","All","None","NS","EW"];',
+    '  dealer=dealerCycle[(boardInt-1)%4];',
+    '  vul=vulCycle[(boardInt-1)%16];',
+    '  if(dealerFFB&&dealerFFB!==dealer){',
+    '    alert("Bridge → PBN : incohérence sur le donneur.\\nDonne "+boardInt+" : attendu "+dealer+", FFB affiche "+dealerFFB+".\\nExport annulé.");',
+    '    return;',
+    '  }',
+    '  if(vulFFB&&vulFFB!==vul){',
+    '    alert("Bridge → PBN : incohérence sur la vulnérabilité.\\nDonne "+boardInt+" : attendu "+vul+", FFB affiche "+vulFFB+".\\nExport annulé.");',
+    '    return;',
+    '  }',
+    '}else{',
+    '  if(!dealerFFB||!vulFFB){',
+    '    alert("Bridge → PBN : numéro de donne introuvable et donneur/vulnérabilité FFB incomplets. Export annulé.");',
+    '    return;',
+    '  }',
+    '  dealer=dealerFFB;',
+    '  vul=vulFFB;',
+    '}',
 
     // Contrat / résultat / déclarant via [data-ui-id=result] > ffb-contract / ffb-declarer
     'var resultStr="",contract="",declarer="";',
@@ -106,7 +124,7 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
     '    var dbl="";',
     '    if(/xx/i.test(full))dbl="XX";',
     '    else if(/(^|[^a-z])x([^a-z]|$)/i.test(full))dbl="X";',
-    '    contract=lvl+denom+dbl;',
+    '    contract=lvl+(denom==="N"?"NT":denom)+dbl;',
     '    resultStr=lvl+(resDenomFR[denom]||"SA")+dbl+tail.replace(/\\s+/g,"");',
     '  }',
     '  var declEl=resBox.querySelector("ffb-declarer");',
@@ -119,11 +137,12 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
 
     // Mains des 4 joueurs via [data-ui-id=player-<seat>-<couleur>]
     'function readHand(seat){',
-    '  var h={s:"",h:"",d:"",c:""};',
+    '  var h={s:"",h:"",d:"",c:"",_found:{s:false,h:false,d:false,c:false}};',
     '  var sk={s:"spade",h:"heart",d:"diamond",c:"club"};',
     '  for(var k in sk){',
     '    var el=document.querySelector("[data-ui-id=player-"+seat+"-"+sk[k]+"]");',
     '    if(el){',
+    '      h._found[k]=true;',
     '      var cs=el.querySelectorAll(".card");',
     '      var vals=[];',
     '      cs.forEach(function(c){vals.push(c.textContent.trim());});',
@@ -137,6 +156,49 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
     'var W=readHand("W");',
     'var E=readHand("E");',
     'var S=readHand("S");',
+
+    // Validation stricte : distinguer une vraie chicane d'un sélecteur FFB absent
+    'function cardCount(h){',
+    '  return [h.s,h.h,h.d,h.c].reduce(function(n,x){',
+    '    return n+((x||"").replace(/10/g,"T").length);',
+    '  },0);',
+    '}',
+    'function validateDeal(){',
+    '  var hands={N:N,E:E,S:S,W:W};',
+    '  var suits={s:"pique",h:"coeur",d:"carreau",c:"trèfle"};',
+    '  var errors=[];',
+    '  Object.keys(hands).forEach(function(seat){',
+    '    var h=hands[seat];',
+    '    Object.keys(suits).forEach(function(k){',
+    '      if(!h._found[k])errors.push(seat+" : zone "+suits[k]+" introuvable");',
+    '    });',
+    '    var n=cardCount(h);',
+    '    if(n!==13)errors.push(seat+" : "+n+" cartes lues au lieu de 13");',
+    '  });',
+    '  var seen={};',
+    '  var total=0;',
+    '  var rankMap={"10":"T",T:"T",R:"K",K:"K",D:"Q",Q:"Q",V:"J",J:"J",A:"A",9:"9",8:"8",7:"7",6:"6",5:"5",4:"4",3:"3",2:"2"};',
+    '  Object.keys(hands).forEach(function(seat){',
+    '    var h=hands[seat];',
+    '    [["S",h.s],["H",h.h],["D",h.d],["C",h.c]].forEach(function(pair){',
+    '      var suit=pair[0], raw=pair[1]||"";',
+    '      var ranks=raw.match(/10|[AKRDQVJT2-9]/gi)||[];',
+    '      ranks.forEach(function(r){',
+    '        var rr=rankMap[r.toUpperCase()]||r.toUpperCase();',
+    '        var key=suit+rr; total++;',
+    '        if(seen[key])errors.push("Carte dupliquée : "+key+" ("+seen[key]+" et "+seat+")");',
+    '        else seen[key]=seat;',
+    '      });',
+    '    });',
+    '  });',
+    '  if(total!==52)errors.push(total+" cartes reconnues au total au lieu de 52");',
+    '  return errors;',
+    '}',
+    'var dealErrors=validateDeal();',
+    'if(dealErrors.length){',
+    '  alert("Export PBN annulé :\\n\\n"+dealErrors.join("\\n"));',
+    '  return;',
+    '}',
 
     // PBN conversion
     'function toPBN(x){return(x||"").replace(/10/g,"T").replace(/R/g,"K").replace(/D/g,"Q").replace(/V/g,"J");}',
