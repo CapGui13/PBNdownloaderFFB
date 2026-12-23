@@ -145,7 +145,7 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
     '      h._found[k]=true;',
     '      var cs=el.querySelectorAll(".card");',
     '      var vals=[];',
-    '      cs.forEach(function(c){vals.push(c.textContent.trim());});',
+    '      cs.forEach(function(c){vals.push(c.textContent.trim().toUpperCase());});',
     '      h[k]=vals.join("");',
     '    }',
     '  }',
@@ -218,6 +218,20 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
     'if(declarer)pbnLines.push("[Declarer \\""+declarer+"\\"]");',
     'var pbn=pbnLines.join("\\n");',
 
+    // Téléchargement local, utilisable même lorsqu'une fenêtre est bloquée.
+    'function downloadPBN(target){',
+    '  var blob=new target.Blob([pbn],{type:"text/plain;charset=utf-8"});',
+    '  var url=target.URL.createObjectURL(blob);',
+    '  var a=target.document.createElement("a");',
+    '  try{a.href=url;a.download=fileName;target.document.body.appendChild(a);a.click();}',
+    '  finally{a.remove();target.setTimeout(function(){target.URL.revokeObjectURL(url);},1000);}',
+    '}',
+    'function popupFallback(){',
+    '  try{downloadPBN(window);}',
+    '  catch(e){alert("Bridge → PBN : fenêtre bloquée et téléchargement direct impossible. Autorisez les fenêtres contextuelles, puis recommencez.");return;}',
+    '  alert("Bridge → PBN : fenêtre bloquée. Le téléchargement direct a été demandé. Si aucun fichier ne paraît, autorisez les fenêtres contextuelles puis recommencez.");',
+    '}',
+
     // Build popup HTML
     'var CS={S:"\\u2660",H:"\\u2665",D:"\\u2666",C:"\\u2663",N:"SA"};',
     'var DL={N:"Nord",S:"Sud",E:"Est",W:"Ouest"};',
@@ -266,11 +280,15 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
     '  "</div>"+',
     '  "<div class=\\"pl\\">Format PBN</div>"+',
     '  "<div class=\\"pb\\" id=\\"pbn\\">"+pbn+"</div>"+',
+    '  "<p id=\\"copy-status\\" role=\\"status\\" style=\\"color:#7eb89a;font-size:12px;margin-top:6px\\"></p>"+',
     '  "</body></html>";',
 
-    'var w=window.open("","ffb_pbn_popup","width=450,height=560,left=115,top=240,scrollbars=yes");',
-    'w.document.write(html);',
-    'w.document.close();',
+    'var w=null;',
+    'try{w=window.open("","ffb_pbn_popup","width=450,height=560,left=115,top=240,scrollbars=yes");}',
+    'catch(e){popupFallback();return;}',
+    'if(!w||w.closed){popupFallback();return;}',
+    'try{w.document.write(html);w.document.close();}',
+    'catch(e){popupFallback();return;}',
 
     // Positionner les boutons en absolu après rendu
     'w.addEventListener("load",function(){',
@@ -292,17 +310,22 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
     '  cb.style.bottom=(dwRect.bottom-sRect.bottom)+"px";',
     '});',
 
+    'function selectPBN(){',
+    '  var status=w.document.getElementById("copy-status");',
+    '  w.document.getElementById("cb").textContent="Copier le PBN";',
+    '  try{var range=w.document.createRange();range.selectNodeContents(w.document.getElementById("pbn"));',
+    '    var sel=w.getSelection();sel.removeAllRanges();sel.addRange(range);',
+    '    status.textContent="PBN sélectionné : appuyez sur Ctrl+C ou Cmd+C pour le copier.";',
+    '  }catch(e){status.textContent="Copie automatique indisponible : sélectionnez le PBN puis copiez-le manuellement.";}',
+    '}',
     'w.document.getElementById("cb").onclick=function(){',
-    '  w.navigator.clipboard.writeText(pbn).then(function(){w.document.getElementById("cb").textContent="\\u2713 Copi\\u00e9 !";});',
+    '  try{if(!w.navigator.clipboard||typeof w.navigator.clipboard.writeText!=="function"){selectPBN();return;}',
+    '    w.navigator.clipboard.writeText(pbn).then(function(){w.document.getElementById("cb").textContent="\\u2713 Copi\\u00e9 !";w.document.getElementById("copy-status").textContent="";},selectPBN);',
+    '  }catch(e){selectPBN();}',
     '};',
 
     'w.document.getElementById("ob").onclick=function(){',
-    '  var blob=new w.Blob([pbn],{type:"text/plain;charset=utf-8"});',
-    '  var url=w.URL.createObjectURL(blob);',
-    '  var a=w.document.createElement("a");',
-    '  a.href=url;a.download=fileName;',
-    '  w.document.body.appendChild(a);a.click();',
-    '  w.document.body.removeChild(a);w.URL.revokeObjectURL(url);',
+    '  try{downloadPBN(w);}catch(e){w.alert("Bridge → PBN : téléchargement impossible. Vous pouvez copier le PBN affiché.");}',
     '};',
 
     'w.document.getElementById("dd").onclick=function(){',
@@ -314,7 +337,8 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
     '    "&south="+encodeURIComponent(fmtURL(S))+',
     '    "&west="+encodeURIComponent(fmtURL(W))+',
     '    "&club=ffb&event=ffb";',
-    '  w.open(url,"_blank");',
+    '  try{if(!w.open(url,"_blank"))w.alert("Fenêtre DD & Par bloquée. Autorisez les fenêtres contextuelles et recommencez.");}',
+    '  catch(e){w.alert("Fenêtre DD & Par indisponible. Autorisez les fenêtres contextuelles et recommencez.");}',
     '};',
 
     '})();'
