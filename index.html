@@ -35,7 +35,9 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
     <div class="step-body">
       <div class="bm-wrap">
         <a class="bm-btn" id="bmLink" href="#">♠ FFB → PBN</a>
-        <div class="drag-hint"><strong style="color:var(--text)">Clic maintenu → glisser vers la barre du haut</strong></div>
+        <div class="drag-hint"><strong style="color:var(--text)">Clic maintenu → glisser vers la barre du haut</strong><br>Téléchargement direct en un clic. Remplacez une seule fois votre ancien favori par celui-ci.</div>
+        <a class="bm-btn" id="bmPreviewLink" href="#" style="background:transparent;color:var(--accent);border:1px solid var(--border);font-size:13px">♠ FFB → PBN (aperçu)</a>
+        <div class="drag-hint">Favori facultatif : conserver l’aperçu, la copie du PBN et DD &amp; Par.</div>
       </div>
     </div>
   </div>
@@ -43,7 +45,7 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
   <div class="step">
     <div class="step-header"><div class="step-num">3</div><div class="step-title">Utilisation</div></div>
     <div class="step-body" style="font-size:13px;color:var(--muted);line-height:1.8">
-      Sur <strong style="color:var(--text)">ffbridge.fr</strong>, naviguez sur une donne puis cliquez le favori.
+      Sur <strong style="color:var(--text)">ffbridge.fr</strong>, naviguez sur une donne puis cliquez le favori : le fichier .pbn est téléchargé directement, sans fenêtre intermédiaire.
     </div>
   </div>
 </div>
@@ -52,7 +54,7 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
 (function() {
 
   var code = [
-    '(function(){',
+    '(function(showPreview){',
 
     // Numéro de donne = source déterministe principale pour donneur / vulnérabilité
     'function txtOf(el){return el?el.textContent.trim():"";}',
@@ -232,7 +234,13 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
     '  alert("Bridge → PBN : fenêtre bloquée. Le téléchargement direct a été demandé. Si aucun fichier ne paraît, autorisez les fenêtres contextuelles puis recommencez.");',
     '}',
 
-    // Build popup HTML
+    // Mode principal : le clic utilisateur déclenche immédiatement le fichier.
+    'if(!showPreview){',
+    '  try{downloadPBN(window);}catch(e){alert("Bridge → PBN : téléchargement impossible. Vérifiez les réglages de téléchargement du navigateur ou utilisez le favori aperçu.");}',
+    '  return;',
+    '}',
+
+    // Build popup HTML (favori secondaire uniquement)
     'var CS={S:"\\u2660",H:"\\u2665",D:"\\u2666",C:"\\u2663",N:"SA"};',
     'var DL={N:"Nord",S:"Sud",E:"Est",W:"Ouest"};',
     'var VL={None:"Personne",NS:"NS",EW:"EO",All:"Tous"};',
@@ -341,10 +349,11 @@ kbd{background:var(--card);border:1px solid var(--border);border-radius:4px;padd
     '  catch(e){w.alert("Fenêtre DD & Par indisponible. Autorisez les fenêtres contextuelles et recommencez.");}',
     '};',
 
-    '})();'
+    '})'
   ].join('');
 
-  document.getElementById('bmLink').href = 'javascript:' + encodeURIComponent(code);
+  document.getElementById('bmLink').href = 'javascript:' + encodeURIComponent(code+'(false);');
+  document.getElementById('bmPreviewLink').href = 'javascript:' + encodeURIComponent(code+'(true);');
 
 })();
 </script>
