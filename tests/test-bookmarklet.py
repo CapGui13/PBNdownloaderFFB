@@ -7,7 +7,7 @@ import os,re,sys,subprocess,html,json
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
 BASE='--baseline' in sys.argv
-SOURCE=subprocess.check_output(['git','-C',str(ROOT),'show','HEAD:index.html']) if BASE else (ROOT/'index.html').read_bytes()
+SOURCE=subprocess.check_output(['git','-C',str(ROOT),'show','4337771fcfeba5c703849ecb14446597e23da55c:index.html']) if BASE else (ROOT/'index.html').read_bytes()
 SEATS='NESW';SUITS=['spade','heart','diamond','club'];RANKS='AKQJT98765432'
 # Donne artificielle : chaque couleur a 13 rangs et chaque main 13 cartes.
 H={s:[] for s in SEATS}
@@ -21,7 +21,10 @@ EXPECTED='N:'+' '.join('.'.join(H[s]) for s in SEATS)
 PBN_EXPECTED='% PBN 2.1\n[Dealer "N"]\n[Vulnerable "-"]\n[Deal "'+EXPECTED+'"]\n[Contract "3NT"]\n[Declarer "N"]'
 
 def fixture(variant):
-    out=['<!doctype html><meta charset="utf-8"><title>Fixture locale</title><body>Donne n° 1', '<div data-ui-id="dealer">'+('Est' if variant=='discordant' else 'Nord')+'</div><div data-ui-id="vulnerability">Personne</div>', '<div data-ui-id="result"><ffb-contract><span class="nowrap"><span>3</span><span>=</span></span></ffb-contract><ffb-declarer>par Nord</ffb-declarer></div>']
+    out=['<!doctype html><meta charset="utf-8"><title>Fixture locale</title><body>'+('' if variant.startswith('noboard') else 'Donne n° 1'), '<div data-ui-id="dealer">'+('Est' if variant=='discordant' else 'Nord')+'</div>']
+    if variant!='noboardmissing':out.append('<div data-ui-id="vulnerability">'+('Tous' if variant=='vuldiscordant' else 'Personne')+'</div>')
+    result={'double':'<span>4</span><ffb-suit-icon suit="S"></ffb-suit-icon> X <span>-1</span>','redouble':'<span>4</span><ffb-suit-icon suit="H"></ffb-suit-icon> XX <span>+1</span>'}.get(variant,'<span>3</span><span>=</span>')
+    if variant!='noresult':out.append('<div data-ui-id="result"><ffb-contract><span class="nowrap">'+result+'</span></ffb-contract><ffb-declarer>par Nord</ffb-declarer></div>')
     for seat in SEATS:
         for suit,raw in zip(SUITS,([RANKS if k==SEATS.index(seat) else '' for k in range(4)] if variant=='void' else H[seat])):
             if variant=='missing' and seat=='N' and suit=='spade':continue
@@ -54,15 +57,25 @@ try:
         def wire(page):
             page.on('pageerror',lambda e: errors.append(str(e)));page.on('dialog',lambda d:(dialogs.append(d.message),d.accept()))
         ctx.on('page',wire)
-        page=ctx.new_page();assert page.goto(URL+'/').ok;href=page.locator('#bmLink').get_attribute('href');assert href.startswith('javascript:') and len(href)>100
-        def load(v='lower'):
-            errors.clear();dialogs.clear();page.goto(URL+'/fixture/'+v);page.locator('#run').evaluate('(el,href)=>el.href=href',href)
+        page=ctx.new_page();assert page.goto(URL+'/').ok;direct_href=page.locator('#bmLink').get_attribute('href');assert direct_href.startswith('javascript:') and len(direct_href)>100
+        href=page.locator('#bmPreviewLink').get_attribute('href') if page.locator('#bmPreviewLink').count() else direct_href
+        assert href.startswith('javascript:') and len(href)>100
+        def load(v='lower',direct=False):
+            errors.clear();dialogs.clear();page.goto(URL+'/fixture/'+v);page.locator('#run').evaluate('(el,href)=>el.href=href',direct_href if direct else href)
         # Le clic utilise réellement l'URL javascript: issue de l'entrée du produit.
         load()
+        initial_downloads=[];page.on('download',lambda d: initial_downloads.append(d))
         with page.expect_popup() as pop:page.locator('#run').click()
         w=pop.value;w.locator('#pbn').wait_for();out=w.locator('#pbn').inner_text();print('DEAL',re.search(r'\[Deal [^\n]+',out).group())
         if BASE:
-            assert out!=PBN_EXPECTED and any(c.islower() for c in re.search(r'\[Deal "([^\"]+)',out).group(1));w.close();load();page.evaluate('()=>{window.open=()=>null}');page.locator('#run').click();page.wait_for_timeout(200);assert any('null' in e for e in errors),errors;print('BASELINE: rangs minuscules dans export; popup bloqué produit TypeError:',errors);assert not network;browser.close();sys.exit(0)
+            assert out==PBN_EXPECTED
+            assert not initial_downloads and not errors
+            with w.expect_download() as dw:w.locator('#ob').click()
+            assert dw.value.suggested_filename=='3SA=.pbn'
+            assert Path(dw.value.path()).read_bytes()==PBN_EXPECTED.encode()
+            assert not network
+            print('BASELINE: 1er clic ouvre popup, 2e clic télécharge les octets exacts')
+            browser.close();sys.exit(0)
         assert out==PBN_EXPECTED,(out,PBN_EXPECTED)
         assert not errors,errors
         # Téléchargement du PBN normal : lire les octets réels, pas le texte de la fenêtre.
@@ -91,5 +104,31 @@ try:
         load();page.evaluate('()=>{window.open=()=>null;window.URL.createObjectURL=()=>{throw new Error("blocked")}}');page.locator('#run').click();page.wait_for_timeout(80);assert 'impossible' in dialogs[-1].lower();assert not errors,errors
         for variant in ('duplicate','missing','discordant'):
             load(variant);page.evaluate('()=>{window.open=()=>{throw new Error("must not open invalid deal")}}');page.locator('#run').click();page.wait_for_timeout(80);assert dialogs and 'annul' in dialogs[-1].lower();assert not errors,errors
+        # Le nouveau favori principal télécharge exactement le même PBN, sans popup,
+        # sans dépendance au réglage des popups et sans deuxième clic.
+        if direct_href!=href:
+            downloads=[];popups=[];page.on('download',lambda d:downloads.append(d));page.on('popup',lambda w:popups.append(w))
+            for width in (1280,375,320):
+                page.set_viewport_size({'width':width,'height':800})
+                for variant in ('lower','upper','void','double','redouble','noresult','noboard'):
+                    load(variant,direct=True);before=len(downloads);url=page.url
+                    page.evaluate('()=>{window.open=()=>{throw new Error("must not open a popup")}}')
+                    with page.expect_download() as dw:page.locator('#run').click()
+                    d=dw.value;expected=PBN_EXPECTED
+                    if variant=='void':expected=expected.replace(EXPECTED,'N:'+' '.join('.'.join(RANKS if k==j else '' for k in range(4)) for j in range(4)))
+                    if variant=='double':expected=expected.replace('[Contract "3NT"]','[Contract "4SX"]')
+                    if variant=='redouble':expected=expected.replace('[Contract "3NT"]','[Contract "4HXX"]')
+                    if variant=='noresult':expected=expected.split('\n[Contract')[0]
+                    name={'double':'4PX-1.pbn','redouble':'4CXX+1.pbn','noresult':'donne-1.pbn'}.get(variant,'3SA=.pbn')
+                    assert d.suggested_filename==name,(variant,d.suggested_filename,name)
+                    assert Path(d.path()).read_bytes()==expected.encode(),variant
+                    page.wait_for_timeout(120)
+                    assert len(downloads)==before+1 and not popups and not dialogs and not errors and page.url==url,(variant,downloads,popups,dialogs,errors)
+            for variant in ('duplicate','missing','discordant','vuldiscordant','noboardmissing'):
+                load(variant,direct=True);before=len(downloads);page.locator('#run').click();page.wait_for_timeout(120)
+                assert dialogs and 'annul' in dialogs[-1].lower() and len(downloads)==before and not popups and not errors,variant
+            load(direct=True);before=len(downloads);page.evaluate('()=>{window.URL.createObjectURL=()=>{throw new Error("blocked")}}');page.locator('#run').click();page.wait_for_timeout(120)
+            assert 'téléchargement impossible' in dialogs[-1].lower() and len(downloads)==before and not popups and not errors
+            print('PASS: direct 21 fichiers exacts, 5 validations, échec explicite, aucun popup ou seconde action')
         assert not network,network;print('PASS: bookmarklet réel, casse/10, téléchargement normal & fallback, URL DDS interceptée, clipboard success/reject/missing/throw, validation 52 cartes et zones, zéro réseau externe.');browser.close()
 finally:srv.shutdown()
